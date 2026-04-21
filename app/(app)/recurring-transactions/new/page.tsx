@@ -1,7 +1,7 @@
 ﻿import Link from "next/link";
 import { redirect } from "next/navigation";
 import NewRecurringTransactionForm from "@/components/transactions/new-recurring-transaction-form";
-import { ensureEssentialExpenseCategories } from "@/lib/default-categories";
+import { ensureDefaultCategories } from "@/lib/default-categories";
 import { backfillRecurringTransactionsFromStartDate } from "@/lib/recurring-transactions";
 import { createClient } from "@/lib/supabase/server";
 
@@ -109,7 +109,7 @@ export default async function NewRecurringTransactionPage() {
     redirect("/login");
   }
 
-  await ensureEssentialExpenseCategories(supabase, user.id);
+  await ensureDefaultCategories(supabase, user.id);
 
   const { data: categories, error } = await supabase
     .from("categories")

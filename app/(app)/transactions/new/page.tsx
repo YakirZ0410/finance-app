@@ -1,6 +1,7 @@
-﻿import Link from "next/link";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import NewTransactionForm from "@/components/transactions/new-transaction-form";
+import { ensureDefaultCategories } from "@/lib/default-categories";
 import { createClient } from "@/lib/supabase/server";
 
 function buildInstallmentDate(baseDate: string, monthOffset: number) {
@@ -119,6 +120,8 @@ export default async function NewTransactionPage() {
   if (!user) {
     redirect("/login");
   }
+
+  await ensureDefaultCategories(supabase, user.id);
 
   const { data: categories, error } = await supabase
     .from("categories")

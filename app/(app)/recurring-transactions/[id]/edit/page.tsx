@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import EditRecurringTransactionForm from "@/components/transactions/edit-recurring-transaction-form";
-import { ensureEssentialExpenseCategories } from "@/lib/default-categories";
+import { ensureDefaultCategories } from "@/lib/default-categories";
 
 type EditRecurringTransactionPageProps = {
   params: Promise<{
@@ -131,7 +131,7 @@ export default async function EditRecurringTransactionPage({
     redirect("/login");
   }
 
-  await ensureEssentialExpenseCategories(supabase, user.id);
+  await ensureDefaultCategories(supabase, user.id);
 
   const { data: recurringTransaction, error: recurringTransactionError } =
     await supabase

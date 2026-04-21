@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { getVisibleCategories } from "@/lib/default-categories";
 
 type Category = {
   id: string;
@@ -31,15 +32,15 @@ export default function EditTransactionForm({
   const [type, setType] = useState<"income" | "expense">(transaction.type);
 
   const filteredCategories = useMemo(() => {
-    return categories.filter((category) => category.type === type);
-  }, [categories, type]);
+    return getVisibleCategories(categories, type, transaction.category_id);
+  }, [categories, transaction.category_id, type]);
 
   return (
     <form action={updateTransaction} className="space-y-4">
       <input type="hidden" name="transaction_id" value={transaction.id} />
 
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
+        <label className="mb-1 block text-sm font-medium text-slate-700">
           סוג פעולה
         </label>
         <select
@@ -55,7 +56,7 @@ export default function EditTransactionForm({
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
+        <label className="mb-1 block text-sm font-medium text-slate-700">
           תאריך
         </label>
         <input
@@ -68,7 +69,21 @@ export default function EditTransactionForm({
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
+        <label className="mb-1 block text-sm font-medium text-slate-700">
+          פירוט
+        </label>
+        <input
+          name="title"
+          type="text"
+          placeholder="למשל: רמי לוי / משכורת"
+          defaultValue={transaction.title}
+          className="w-full rounded-xl border border-slate-300 px-4 py-2"
+          required
+        />
+      </div>
+
+      <div>
+        <label className="mb-1 block text-sm font-medium text-slate-700">
           קטגוריה
         </label>
         <select
@@ -87,21 +102,8 @@ export default function EditTransactionForm({
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
-          פירוט
-        </label>
-        <input
-          name="title"
-          type="text"
-          defaultValue={transaction.title}
-          className="w-full rounded-xl border border-slate-300 px-4 py-2"
-          required
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-slate-700 mb-1">
-          סכום
+        <label className="mb-1 block text-sm font-medium text-slate-700">
+          סכום כולל
         </label>
         <input
           name="amount"
@@ -118,7 +120,7 @@ export default function EditTransactionForm({
         type="submit"
         className="w-full rounded-xl bg-slate-900 px-4 py-2 text-white hover:bg-slate-800"
       >
-        שמור שינויים
+        שמור פעולה
       </button>
     </form>
   );

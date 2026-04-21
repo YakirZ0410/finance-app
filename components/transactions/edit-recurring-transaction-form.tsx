@@ -1,6 +1,7 @@
-﻿"use client";
+"use client";
 
 import { useMemo, useState } from "react";
+import { getVisibleCategories } from "@/lib/default-categories";
 
 type Category = {
   id: string;
@@ -37,8 +38,8 @@ export default function EditRecurringTransactionForm({
   );
 
   const filteredCategories = useMemo(() => {
-    return categories.filter((category) => category.type === type);
-  }, [categories, type]);
+    return getVisibleCategories(categories, type, recurringTransaction.category_id);
+  }, [categories, recurringTransaction.category_id, type]);
 
   return (
     <form action={updateRecurringTransaction} className="space-y-4">

@@ -2,10 +2,9 @@
 
 import { useMemo, useState } from "react";
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -18,6 +17,19 @@ type SimulatorPoint = {
   grossValue: number;
   gap: number;
 };
+
+const chartLegendItems = [
+  {
+    color: "#2563eb",
+    title: "סך ההפקדות",
+    description: "כמה כסף הכנסת מהכיס שלך עד אותה נקודת זמן.",
+  },
+  {
+    color: "#16a34a",
+    title: "רווח מהצמיחה",
+    description: "כמה מהסכום נוצר מהתשואה, מעבר לכסף שהפקדת בעצמך.",
+  },
+] as const;
 
 function formatCurrency(amount: number, currency = "ILS") {
   return new Intl.NumberFormat("he-IL", {
@@ -110,6 +122,17 @@ export default function InvestmentSimulator() {
             סימולציה פשוטה של גמל להשקעה: מגדירים סכום התחלתי, הפקדה חודשית,
             מספר שנים ותשואה שנתית ממוצעת, ומקבלים תמונה ברורה של ברוטו, מס
             משוער ונטו.
+          </p>
+          <p className="mt-3 text-sm text-slate-600">
+            רוצים להשוות קופות גמל בין בתי השקעות וחברות ביטוח?{" "}
+            <a
+              href="https://www.mygemel.net/%D7%A7%D7%A8%D7%A0%D7%95%D7%AA-%D7%94%D7%A9%D7%AA%D7%9C%D7%9E%D7%95%D7%AA?utm_source=CM_Kranot&gad_source=1&gad_campaignid=18868102470&gbraid=0AAAAADPP4wOm9PLbE9UnqgDP9pP5aiCR9&gclid=Cj0KCQjw-pHPBhCdARIsAHXYWP-_XMT9KfV-tjXejGI0XbG3cJjDGfPfzdjMNFWQn4bi2zLGmRhMd0IaAtMfEALw_wcB"
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-blue-600 underline decoration-blue-300 underline-offset-4 transition hover:text-blue-700"
+            >
+              מעבר לאתר ההשוואה
+            </a>
           </p>
         </div>
       </section>
@@ -223,49 +246,76 @@ export default function InvestmentSimulator() {
       <section className="rounded-2xl bg-white p-6 shadow-sm">
         <h3 className="text-xl font-bold text-slate-900">איך הכסף גדל לאורך זמן</h3>
         <p className="mt-2 text-sm text-slate-600">
-          הגרף משווה בין סך ההפקדות שלך, שווי ההשקעה ברוטו, והפער ביניהם כדי
-          להמחיש את אפקט הריבית דריבית.
+          כל עמודה מייצגת שנה אחת: החלק הכהה הוא הכסף שהפקדת, והחלק הכחול מעליו
+          הוא הרווח שנוסף מהצמיחה.
         </p>
+
+        <div className="mt-5 grid gap-3 md:grid-cols-2">
+          {chartLegendItems.map((item) => (
+            <div
+              key={item.title}
+              className="rounded-2xl border border-slate-200 bg-slate-50 p-4"
+            >
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="block h-1.5 w-10 rounded-full"
+                  style={{ backgroundColor: item.color }}
+                />
+                <p className="text-sm font-semibold text-slate-900">{item.title}</p>
+              </div>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                {item.description}
+              </p>
+            </div>
+          ))}
+        </div>
 
         <div className="mt-6 h-[380px]">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={projection.chartData}>
+            <BarChart data={projection.chartData} barCategoryGap="28%">
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="label" tick={{ fontSize: 12 }} />
               <YAxis />
               <Tooltip
-                formatter={(value: number) => formatCurrency(Number(value))}
+                content={({ active, label, payload }) => {
+                  if (!active || !payload?.length) {
+                    return null;
+                  }
+
+                  const point = payload[0]?.payload as SimulatorPoint;
+
+                  return (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-lg">
+                      <p className="text-sm font-semibold text-slate-900">{label}</p>
+                      <p className="mt-2 text-sm text-slate-600">
+                        הפקדות: {formatCurrency(point.deposits)}
+                      </p>
+                      <p className="mt-1 text-sm text-slate-600">
+                        רווח מהצמיחה: {formatCurrency(point.gap)}
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-slate-900">
+                        שווי כולל: {formatCurrency(point.grossValue)}
+                      </p>
+                    </div>
+                  );
+                }}
               />
-              <Legend
-                formatter={(value) => (
-                  <span className="text-sm text-slate-700">{value}</span>
-                )}
-              />
-              <Line
-                type="monotone"
+              <Bar
                 dataKey="deposits"
                 name="סך ההפקדות"
-                stroke="#0f172a"
-                strokeWidth={3}
-                dot={false}
+                fill="#2563eb"
+                radius={[0, 0, 8, 8]}
+                stackId="total"
               />
-              <Line
-                type="monotone"
-                dataKey="grossValue"
-                name="שווי השקעה"
-                stroke="#16a34a"
-                strokeWidth={3}
-                dot={false}
-              />
-              <Line
-                type="monotone"
+              <Bar
                 dataKey="gap"
-                name="פער"
-                stroke="#2563eb"
-                strokeWidth={3}
-                dot={false}
+                name="רווח מהצמיחה"
+                fill="#16a34a"
+                radius={[8, 8, 0, 0]}
+                stackId="total"
               />
-            </LineChart>
+            </BarChart>
           </ResponsiveContainer>
         </div>
       </section>

@@ -34,7 +34,7 @@ async function updateTransaction(formData: FormData) {
   }
 
   if (!title) {
-    throw new Error("יש להזין כותרת.");
+    throw new Error("יש להזין פירוט.");
   }
 
   if (type !== "income" && type !== "expense") {
@@ -124,10 +124,10 @@ export default async function EditTransactionPage({
         <div className="mb-6 flex items-center justify-between">
           <h1 className="text-3xl font-bold text-slate-900">עריכת פעולה</h1>
           <Link
-            href="/transactions"
+            href="/dashboard"
             className="rounded-xl border border-slate-300 px-4 py-2 text-slate-900 hover:bg-slate-50"
           >
-            חזרה לתנועות
+            חזרה לדשבורד
           </Link>
         </div>
 
