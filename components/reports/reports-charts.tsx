@@ -120,9 +120,7 @@ export default function ReportsCharts({
                   width={96}
                 />
                 <Tooltip
-                  formatter={(value: number) =>
-                    formatCurrency(Number(value), currency)
-                  }
+                  formatter={(value) => formatCurrency(Number(value ?? 0), currency)}
                 />
                 <Legend
                   formatter={(value) => (
@@ -186,8 +184,8 @@ export default function ReportsCharts({
                     tickMargin={18}
                   />
                   <Tooltip
-                    formatter={(value: number) =>
-                      formatCurrency(Number(value), currency)
+                    formatter={(value) =>
+                      formatCurrency(Number(value ?? 0), currency)
                     }
                   />
                   <Bar

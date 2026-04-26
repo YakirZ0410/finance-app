@@ -49,7 +49,7 @@ export function getVisibleCategories<T extends { id: string; name: string; type:
   type: DefaultCategoryType,
   selectedCategoryId?: string
 ) {
-  const allowedNames = new Set(focusedCategoryNames[type]);
+  const allowedNames = new Set<string>(focusedCategoryNames[type]);
   const selectedCategory = selectedCategoryId
     ? categories.find((category) => category.id === selectedCategoryId)
     : undefined;

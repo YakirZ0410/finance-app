@@ -1,5 +1,7 @@
 "use client";
 
+import { useActionState } from "react";
+
 type Category = {
   id: string;
   name: string;
@@ -19,12 +21,21 @@ type EditCategoryFormProps = {
   ) => Promise<ActionState>;
 };
 
+const initialState: ActionState = {
+  error: "",
+};
+
 export default function EditCategoryForm({
   category,
   updateCategory,
 }: EditCategoryFormProps) {
+  const [state, formAction, isPending] = useActionState(
+    updateCategory,
+    initialState
+  );
+
   return (
-    <form action={updateCategory} className="space-y-4">
+    <form action={formAction} className="space-y-4">
       <input type="hidden" name="category_id" value={category.id} />
 
       <div>
@@ -67,11 +78,14 @@ export default function EditCategoryForm({
         />
       </div>
 
+      {state.error && <p className="text-sm text-red-600">{state.error}</p>}
+
       <button
         type="submit"
-        className="w-full rounded-xl bg-slate-900 px-4 py-2 text-white hover:bg-slate-800"
+        disabled={isPending}
+        className="w-full rounded-xl bg-slate-900 px-4 py-2 text-white hover:bg-slate-800 disabled:opacity-50"
       >
-        שמור שינויים
+        {isPending ? "שומר..." : "שמור שינויים"}
       </button>
     </form>
   );
