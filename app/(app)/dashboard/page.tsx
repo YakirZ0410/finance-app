@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
   cleanupOrphanedRecurringTransactions,
-  generateRecurringTransactionsForMonth,
+  generateRecurringTransactionsForUpcomingMonths,
   resumeScheduledRecurringTransactions,
   syncExpiredRecurringTransactions,
 } from "@/lib/recurring-transactions";
@@ -37,7 +37,7 @@ export default async function DashboardPage() {
 
   await syncExpiredRecurringTransactions(supabase, user.id);
   await resumeScheduledRecurringTransactions(supabase, user.id);
-  await generateRecurringTransactionsForMonth(supabase, user.id);
+  await generateRecurringTransactionsForUpcomingMonths(supabase, user.id);
   await cleanupOrphanedRecurringTransactions(supabase, user.id);
 
   const { data: profile, error: profileError } = await supabase

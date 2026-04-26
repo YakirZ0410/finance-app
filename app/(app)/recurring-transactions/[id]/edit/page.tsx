@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import EditRecurringTransactionForm from "@/components/transactions/edit-recurring-transaction-form";
 import { ensureDefaultCategories } from "@/lib/default-categories";
+import { generateRecurringTransactionsForUpcomingMonths } from "@/lib/recurring-transactions";
 
 type EditRecurringTransactionPageProps = {
   params: Promise<{
@@ -113,6 +114,24 @@ async function updateRecurringTransaction(formData: FormData) {
   if (error) {
     throw new Error(error.message);
   }
+
+  const now = new Date();
+  const currentMonthStart = `${now.getFullYear()}-${String(
+    now.getMonth() + 1
+  ).padStart(2, "0")}-01`;
+
+  const { error: deleteFutureGeneratedTransactionsError } = await supabase
+    .from("transactions")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("source_recurring_id", recurringTransactionId)
+    .gte("transaction_date", currentMonthStart);
+
+  if (deleteFutureGeneratedTransactionsError) {
+    throw new Error(deleteFutureGeneratedTransactionsError.message);
+  }
+
+  await generateRecurringTransactionsForUpcomingMonths(supabase, user.id);
 
   redirect("/recurring-transactions?success=updated");
 }

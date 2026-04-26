@@ -17,28 +17,81 @@ type NewTransactionFormProps = {
   createTransaction: (formData: FormData) => Promise<void>;
 };
 
-const steps = [
+function buildInstallmentPreviewDate(baseDate: string, monthOffset: number) {
+  const [yearText, monthText, dayText] = baseDate.split("-");
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+
+  if (!year || !month || !day) {
+    return "";
+  }
+
+  const targetDate = new Date(year, month - 1 + monthOffset, 1);
+  const targetYear = targetDate.getFullYear();
+  const targetMonth = targetDate.getMonth() + 1;
+  const lastDayOfMonth = new Date(targetYear, targetMonth, 0).getDate();
+  const safeDay = Math.min(day, lastDayOfMonth);
+
+  return `${targetYear}-${String(targetMonth).padStart(2, "0")}-${String(
+    safeDay
+  ).padStart(2, "0")}`;
+}
+
+function formatPreviewDate(date: string) {
+  if (!date) {
+    return "";
+  }
+
+  return new Intl.DateTimeFormat("he-IL", {
+    month: "long",
+    year: "numeric",
+  }).format(new Date(date));
+}
+
+function formatPreviewAmount(amount: number) {
+  return new Intl.NumberFormat("he-IL", {
+    style: "currency",
+    currency: "ILS",
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+const baseSteps = [
   {
+    key: "type",
     title: "סוג פעולה",
     description: "בחר אם זו הוצאה או הכנסה.",
   },
   {
+    key: "date",
     title: "תאריך",
     description: "מתי הפעולה התבצעה בפועל?",
   },
   {
+    key: "details",
     title: "פירוט וקטגוריה",
     description: "תן שם ברור לפעולה ובחר לה קטגוריה מתאימה.",
   },
-  {
-    title: "תשלומים וסכום",
-    description: "בחר כמה תשלומים יהיו והזן את הסכום הכולל.",
-  },
-  {
-    title: "סיכום",
-    description: "בדוק את הפרטים לפני שמירת הפעולה.",
-  },
 ] as const;
+
+const expenseOnlyStep = {
+  key: "amount",
+  title: "תשלומים וסכום",
+  description: "בחר כמה תשלומים יהיו והזן את הסכום הכולל.",
+} as const;
+
+const incomeAmountStep = {
+  key: "amount",
+  title: "סכום",
+  description: "הזן את סכום ההכנסה.",
+} as const;
+
+const summaryStep = {
+  key: "summary",
+  title: "סיכום",
+  description: "בדוק את הפרטים לפני שמירת הפעולה.",
+} as const;
 
 export default function NewTransactionForm({
   categories,
@@ -61,6 +114,13 @@ export default function NewTransactionForm({
   const suggestedCategory = useMemo(() => {
     return getSuggestedCategory(title, filteredCategories);
   }, [filteredCategories, title]);
+  const steps = useMemo(() => {
+    return [
+      ...baseSteps,
+      type === "expense" ? expenseOnlyStep : incomeAmountStep,
+      summaryStep,
+    ];
+  }, [type]);
   const selectedCategoryId =
     categoryWasManuallyChanged || !suggestedCategory
       ? categoryId
@@ -68,6 +128,22 @@ export default function NewTransactionForm({
 
   const currentStep = steps[step];
   const progress = ((step + 1) / steps.length) * 100;
+  const currentStepKey = currentStep.key;
+  const numericAmount = Number(amount);
+  const hasInstallmentPreview =
+    type === "expense" &&
+    Number.isFinite(numericAmount) &&
+    numericAmount > 0 &&
+    installments > 1;
+  const monthlyInstallmentEstimate = hasInstallmentPreview
+    ? numericAmount / installments
+    : 0;
+  const installmentStartDate = hasInstallmentPreview
+    ? buildInstallmentPreviewDate(transactionDate, 0)
+    : "";
+  const installmentEndDate = hasInstallmentPreview
+    ? buildInstallmentPreviewDate(transactionDate, installments - 1)
+    : "";
 
   function goToNextStep() {
     if (step < steps.length - 1) {
@@ -94,7 +170,7 @@ export default function NewTransactionForm({
   }
 
   function isCurrentStepValid() {
-    if (step === 0) {
+    if (currentStepKey === "type") {
       return type === "expense" || type === "income";
     }
 
@@ -106,11 +182,15 @@ export default function NewTransactionForm({
       return title.trim().length > 0 && selectedCategoryId.trim().length > 0;
     }
 
-    if (step === 3) {
-      return Number.isInteger(installments) && installments >= 1 && Number(amount) > 0;
+    if (currentStepKey === "amount") {
+      return (
+        Number(amount) > 0 &&
+        (type === "income" ||
+          (Number.isInteger(installments) && installments >= 1))
+      );
     }
 
-    if (step === 4) {
+    if (currentStepKey === "summary") {
       return true;
     }
 
@@ -118,7 +198,7 @@ export default function NewTransactionForm({
   }
 
   function renderStep() {
-    if (step === 0) {
+    if (currentStepKey === "type") {
       return (
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700">
@@ -135,6 +215,7 @@ export default function NewTransactionForm({
               setType(nextType);
               setCategoryWasManuallyChanged(false);
               setCategoryId("");
+              setInstallments(1);
 
               if (selectedCategory && selectedCategory.type !== nextType) {
                 setCategoryId("");
@@ -150,7 +231,7 @@ export default function NewTransactionForm({
       );
     }
 
-    if (step === 1) {
+    if (currentStepKey === "date") {
       return (
         <div>
           <label className="mb-1 block text-sm font-medium text-slate-700">
@@ -167,7 +248,7 @@ export default function NewTransactionForm({
       );
     }
 
-    if (step === 2) {
+    if (currentStepKey === "details") {
       return (
         <div className="space-y-4">
           <div>
@@ -242,33 +323,35 @@ export default function NewTransactionForm({
       );
     }
 
-    if (step === 3) {
+    if (currentStepKey === "amount") {
       return (
         <div className="space-y-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              תשלומים
-            </label>
-            <input
-              type="number"
-              min="1"
-              step="1"
-              value={installments}
-              onChange={(e) =>
-                setInstallments(Math.max(1, Number(e.target.value) || 1))
-              }
-              className="w-full rounded-xl border border-slate-300 px-4 py-2"
-              required
-            />
-            <p className="mt-1 text-sm text-slate-500">
-              ברירת המחדל היא 1. אם תבחר יותר מתשלום אחד, המערכת תחלק את הסכום הכולל
-              ותיצור אוטומטית פעולות לחודשים הבאים.
-            </p>
-          </div>
+          {type === "expense" ? (
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">
+                תשלומים
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={installments}
+                onChange={(e) =>
+                  setInstallments(Math.max(1, Number(e.target.value) || 1))
+                }
+                className="w-full rounded-xl border border-slate-300 px-4 py-2"
+                required
+              />
+              <p className="mt-1 text-sm text-slate-500">
+                ברירת המחדל היא 1. אם תבחר יותר מתשלום אחד, המערכת תחלק את הסכום הכולל
+                ותיצור אוטומטית פעולות לחודשים הבאים.
+              </p>
+            </div>
+          ) : null}
 
           <div>
             <label className="mb-1 block text-sm font-medium text-slate-700">
-              סכום כולל
+              {type === "income" ? "סכום הכנסה" : "סכום כולל"}
             </label>
             <input
               value={amount}
@@ -280,6 +363,24 @@ export default function NewTransactionForm({
               required
             />
           </div>
+
+          {hasInstallmentPreview ? (
+            <div className="rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-950">
+              <p className="font-semibold">
+                ההוצאה צפויה לרדת במשך {installments}{" "}
+                {installments === 1 ? "חודש" : "חודשים"}
+              </p>
+              <p className="mt-1">
+                בכל חודש ירד בערך {formatPreviewAmount(monthlyInstallmentEstimate)}.
+              </p>
+              {installmentStartDate && installmentEndDate ? (
+                <p className="mt-1 text-blue-800">
+                  החל מ-{formatPreviewDate(installmentStartDate)} ועד{" "}
+                  {formatPreviewDate(installmentEndDate)}.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       );
     }
@@ -328,15 +429,31 @@ export default function NewTransactionForm({
               </span>
             </div>
 
-            <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3">
-              <span className="text-sm font-medium text-slate-500">תשלומים</span>
-              <span className="text-sm font-semibold text-slate-900">
-                {installments}
-              </span>
-            </div>
+            {type === "expense" ? (
+              <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3">
+                <span className="text-sm font-medium text-slate-500">תשלומים</span>
+                <span className="text-sm font-semibold text-slate-900">
+                  {installments}
+                </span>
+              </div>
+            ) : null}
+
+            {hasInstallmentPreview ? (
+              <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3">
+                <span className="text-sm font-medium text-slate-500">
+                  צפי ירידה
+                </span>
+                <span className="text-sm font-semibold text-slate-900">
+                  {installments} {installments === 1 ? "חודש" : "חודשים"} ·{" "}
+                  {formatPreviewAmount(monthlyInstallmentEstimate)} בחודש
+                </span>
+              </div>
+            ) : null}
 
             <div className="flex items-center justify-between border-t border-slate-200 bg-slate-900 px-4 py-4">
-              <span className="text-sm font-medium text-slate-300">סכום כולל</span>
+              <span className="text-sm font-medium text-slate-300">
+                {type === "income" ? "סכום הכנסה" : "סכום כולל"}
+              </span>
               <span className="text-xl font-bold text-white">
                 {amount ? Number(amount).toLocaleString("he-IL") : "-"}
               </span>
@@ -362,7 +479,11 @@ export default function NewTransactionForm({
       <input type="hidden" name="transaction_date" value={transactionDate} />
       <input type="hidden" name="title" value={title} />
       <input type="hidden" name="category_id" value={selectedCategoryId} />
-      <input type="hidden" name="installments" value={String(installments)} />
+      <input
+        type="hidden"
+        name="installments"
+        value={String(type === "income" ? 1 : installments)}
+      />
       <input type="hidden" name="amount" value={amount} />
 
       <div className="space-y-3">

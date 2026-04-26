@@ -4,6 +4,7 @@ import Link from "next/link";
 import ReportsCharts from "@/components/reports/reports-charts";
 import {
   cleanupOrphanedRecurringTransactions,
+  generateRecurringTransactionsForUpcomingMonths,
   resumeScheduledRecurringTransactions,
   syncExpiredRecurringTransactions,
 } from "@/lib/recurring-transactions";
@@ -44,6 +45,21 @@ function getYearOptions(currentYear: number) {
   return [currentYear - 2, currentYear - 1, currentYear, currentYear + 1];
 }
 
+const categoryChartColors = [
+  "#2563eb",
+  "#dc2626",
+  "#16a34a",
+  "#9333ea",
+  "#ea580c",
+  "#0891b2",
+  "#be123c",
+  "#4f46e5",
+  "#65a30d",
+  "#c026d3",
+  "#0f766e",
+  "#b45309",
+];
+
 export default async function ReportsPage({
   searchParams,
 }: ReportsPageProps) {
@@ -60,6 +76,7 @@ export default async function ReportsPage({
 
   await syncExpiredRecurringTransactions(supabase, user.id);
   await resumeScheduledRecurringTransactions(supabase, user.id);
+  await generateRecurringTransactionsForUpcomingMonths(supabase, user.id);
   await cleanupOrphanedRecurringTransactions(supabase, user.id);
 
   const now = new Date();
@@ -99,11 +116,14 @@ export default async function ReportsPage({
   }
 
   const categoriesMap = new Map(
-    (categories ?? []).map((category) => [
+    (categories ?? []).map((category, index) => [
       category.id,
       {
         name: category.name,
-        color: category.color ?? "#64748b",
+        color:
+          category.color && category.color !== "#64748b"
+            ? category.color
+            : categoryChartColors[index % categoryChartColors.length],
       },
     ])
   );

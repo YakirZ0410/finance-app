@@ -2,7 +2,10 @@
 import { redirect } from "next/navigation";
 import NewRecurringTransactionForm from "@/components/transactions/new-recurring-transaction-form";
 import { ensureDefaultCategories } from "@/lib/default-categories";
-import { backfillRecurringTransactionsFromStartDate } from "@/lib/recurring-transactions";
+import {
+  backfillRecurringTransactionsFromStartDate,
+  generateRecurringTransactionsForUpcomingMonths,
+} from "@/lib/recurring-transactions";
 import { createClient } from "@/lib/supabase/server";
 
 async function createRecurringTransaction(formData: FormData) {
@@ -95,6 +98,8 @@ async function createRecurringTransaction(formData: FormData) {
       insertedRecurringTransaction.id
     );
   }
+
+  await generateRecurringTransactionsForUpcomingMonths(supabase, user.id);
 
   redirect("/recurring-transactions?success=created");
 }

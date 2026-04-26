@@ -3,11 +3,14 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import ConfirmDeleteButton from "@/components/confirm-delete-button";
 import FlashMessage from "@/components/flash-message";
+import SelectAllTransactionsButton from "@/components/transactions/select-all-transactions-button";
 import {
   cleanupOrphanedRecurringTransactions,
+  generateRecurringTransactionsForUpcomingMonths,
   resumeScheduledRecurringTransactions,
   syncExpiredRecurringTransactions,
 } from "@/lib/recurring-transactions";
+import { recategorizeDiningTransactionsAsLeisure } from "@/lib/transaction-recategorization";
 
 function formatCurrency(amount: number, currency: string = "ILS") {
   return new Intl.NumberFormat("he-IL", {
@@ -78,6 +81,41 @@ async function deleteTransaction(formData: FormData) {
   redirect("/transactions?success=deleted");
 }
 
+async function deleteSelectedTransactions(formData: FormData) {
+  "use server";
+
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const transactionIds = formData
+    .getAll("transaction_ids")
+    .map((id) => String(id).trim())
+    .filter(Boolean);
+
+  if (transactionIds.length === 0) {
+    redirect("/transactions?success=no-selection");
+  }
+
+  const { error } = await supabase
+    .from("transactions")
+    .delete()
+    .in("id", transactionIds)
+    .eq("user_id", user.id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  redirect("/transactions?success=bulk-deleted");
+}
+
 type TransactionsPageProps = {
   searchParams: Promise<{
     view?: string;
@@ -106,12 +144,16 @@ export default async function TransactionsPage({
 
   await syncExpiredRecurringTransactions(supabase, user.id);
   await resumeScheduledRecurringTransactions(supabase, user.id);
+  await generateRecurringTransactionsForUpcomingMonths(supabase, user.id);
   await cleanupOrphanedRecurringTransactions(supabase, user.id);
+  await recategorizeDiningTransactionsAsLeisure(supabase, user.id);
 
   const successMessageMap: Record<string, string> = {
   created: "הפעולה נוספה בהצלחה.",
   updated: "הפעולה עודכנה בהצלחה.",
   deleted: "הפעולה נמחקה בהצלחה.",
+  "bulk-deleted": "התנועות המסומנות נמחקו בהצלחה.",
+  "no-selection": "לא נבחרו תנועות למחיקה.",
 };
 
 const successMessage = params?.success
@@ -467,6 +509,30 @@ const { data: transactions, error: transactionsError } = await filteredQuery
             </div>
           ) : (
             <div className="space-y-4 p-4 md:p-5">
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    מחיקה מרובה
+                  </p>
+                  <p className="mt-1 text-sm text-slate-600">
+                    סמן את התנועות שברצונך למחוק ואז לחץ על מחיקת מסומנות.
+                  </p>
+                </div>
+
+                <form
+                  id="bulk-delete-transactions"
+                  action={deleteSelectedTransactions}
+                  className="flex flex-wrap gap-2"
+                >
+                  <SelectAllTransactionsButton formId="bulk-delete-transactions" />
+                  <ConfirmDeleteButton
+                    label="מחק מסומנות"
+                    confirmMessage="האם למחוק את כל התנועות שסימנת?"
+                    className="rounded-xl bg-red-600 px-4 py-2 text-white transition hover:bg-red-700"
+                  />
+                </form>
+              </div>
+
               {transactions.map((transaction) => {
                 const categoryName = transaction.category_id
                   ? categoriesMap.get(transaction.category_id) ?? "ללא קטגוריה"
@@ -488,7 +554,19 @@ const { data: transactions, error: transactionsError } = await filteredQuery
                     className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow-md md:p-5"
                   >
                     <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-                      <div className="min-w-0 flex-1 space-y-3">
+                      <div className="flex min-w-0 flex-1 gap-3">
+                        <label className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white">
+                          <input
+                            type="checkbox"
+                            form="bulk-delete-transactions"
+                            name="transaction_ids"
+                            value={transaction.id}
+                            className="h-4 w-4"
+                            aria-label={`בחר ${transaction.title || "פעולה ללא פירוט"}`}
+                          />
+                        </label>
+
+                        <div className="min-w-0 flex-1 space-y-3">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <span
                             className={`inline-flex rounded-full px-3.5 py-1.5 text-sm font-semibold ring-1 ${typeStyles}`}
@@ -507,6 +585,7 @@ const { data: transactions, error: transactionsError } = await filteredQuery
                           <p className="text-xl font-semibold leading-tight text-slate-900 md:text-[1.35rem]">
                             {transaction.title || "ללא פירוט"}
                           </p>
+                        </div>
                         </div>
                       </div>
 

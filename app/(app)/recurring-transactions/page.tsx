@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import ConfirmDeleteButton from "@/components/confirm-delete-button";
 import FlashMessage from "@/components/flash-message";
 import RecurringStatusToggle from "@/components/transactions/recurring-status-toggle";
+import SelectAllTransactionsButton from "@/components/transactions/select-all-transactions-button";
 import {
   activateRecurringTransaction,
   cancelRecurringPauseFromNextMonth,
@@ -169,6 +170,50 @@ async function deleteRecurringTransaction(formData: FormData) {
   redirect("/recurring-transactions?success=deleted");
 }
 
+async function deleteSelectedRecurringTransactions(formData: FormData) {
+  "use server";
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const recurringIds = formData
+    .getAll("recurring_ids")
+    .map((id) => String(id).trim())
+    .filter(Boolean);
+
+  if (recurringIds.length === 0) {
+    redirect("/recurring-transactions?success=no-selection");
+  }
+
+  const { error: generatedTransactionsError } = await supabase
+    .from("transactions")
+    .delete()
+    .eq("user_id", user.id)
+    .in("source_recurring_id", recurringIds);
+
+  if (generatedTransactionsError) {
+    throw new Error(generatedTransactionsError.message);
+  }
+
+  const { error } = await supabase
+    .from("recurring_transactions")
+    .delete()
+    .eq("user_id", user.id)
+    .in("id", recurringIds);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  redirect("/recurring-transactions?success=bulk-deleted");
+}
+
 export default async function RecurringTransactionsPage({
   searchParams,
 }: RecurringTransactionsPageProps) {
@@ -177,6 +222,8 @@ export default async function RecurringTransactionsPage({
     created: "הפעולה הקבועה נוספה בהצלחה.",
     updated: "הפעולה הקבועה עודכנה בהצלחה.",
     deleted: "הפעולה הקבועה נמחקה בהצלחה.",
+    "bulk-deleted": "הפעולות הקבועות המסומנות נמחקו בהצלחה.",
+    "no-selection": "לא נבחרו פעולות קבועות למחיקה.",
     "paused-current": "הפעולה הקבועה בוטלה לחודש הנוכחי בלבד.",
     "paused-future": "הפעולה הקבועה תיפסק מהחודש הבא והלאה.",
     "future-pause-cancelled": "הבקשה לסיום הפעולה בוטלה.",
@@ -272,6 +319,33 @@ export default async function RecurringTransactionsPage({
             </div>
           ) : (
             <div className="space-y-4 p-4 md:p-5">
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    מחיקה מרובה
+                  </p>
+                  <p className="mt-1 text-sm text-slate-600">
+                    סמן פעולות קבועות למחיקה. המחיקה תסיר גם תנועות שנוצרו מהן.
+                  </p>
+                </div>
+
+                <form
+                  id="bulk-delete-recurring-transactions"
+                  action={deleteSelectedRecurringTransactions}
+                  className="flex flex-wrap gap-2"
+                >
+                  <SelectAllTransactionsButton
+                    formId="bulk-delete-recurring-transactions"
+                    checkboxName="recurring_ids"
+                  />
+                  <ConfirmDeleteButton
+                    label="מחק מסומנות"
+                    confirmMessage="האם למחוק את כל הפעולות הקבועות שסימנת ואת התנועות שנוצרו מהן?"
+                    className="rounded-xl bg-red-600 px-4 py-2 text-white transition hover:bg-red-700"
+                  />
+                </form>
+              </div>
+
               {recurringTransactions.map((item) => {
                 const categoryName = item.category_id
                   ? categoriesMap.get(item.category_id) ?? "ללא קטגוריה"
@@ -312,7 +386,19 @@ export default async function RecurringTransactionsPage({
                     className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow-md md:p-5"
                   >
                     <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-                      <div className="min-w-0 flex-1 space-y-3">
+                      <div className="flex min-w-0 flex-1 gap-3">
+                        <label className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white">
+                          <input
+                            type="checkbox"
+                            form="bulk-delete-recurring-transactions"
+                            name="recurring_ids"
+                            value={item.id}
+                            className="h-4 w-4"
+                            aria-label={`בחר ${item.title || "פעולה קבועה ללא פירוט"}`}
+                          />
+                        </label>
+
+                        <div className="min-w-0 flex-1 space-y-3">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <span
                             className={`inline-flex rounded-full px-3.5 py-1.5 text-sm font-semibold ring-1 ${typeStyles}`}
@@ -360,6 +446,7 @@ export default async function RecurringTransactionsPage({
                               )}
                             </div>
                           )}
+                        </div>
                         </div>
                       </div>
 

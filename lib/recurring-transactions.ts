@@ -207,6 +207,32 @@ export async function generateRecurringTransactionsForMonth(
   };
 }
 
+export async function generateRecurringTransactionsForUpcomingMonths(
+  supabase: SupabaseClient,
+  userId: string,
+  monthsAhead = 12,
+  targetDate = new Date()
+) {
+  let inserted = 0;
+
+  for (let monthOffset = 0; monthOffset <= monthsAhead; monthOffset += 1) {
+    const monthDate = new Date(
+      targetDate.getFullYear(),
+      targetDate.getMonth() + monthOffset,
+      1
+    );
+    const result = await generateRecurringTransactionsForMonth(
+      supabase,
+      userId,
+      monthDate
+    );
+
+    inserted += result.inserted;
+  }
+
+  return { inserted };
+}
+
 export async function backfillRecurringTransactionsFromStartDate(
   supabase: SupabaseClient,
   userId: string,

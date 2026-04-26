@@ -50,10 +50,6 @@ function getMonthOptions(): MonthOption[] {
   ];
 }
 
-function getYearOptions(currentYear: number) {
-  return [currentYear - 2, currentYear - 1, currentYear, currentYear + 1];
-}
-
 function getMonthLabel(month: number) {
   return getMonthOptions().find((item) => item.value === month)?.label ?? "";
 }
@@ -270,6 +266,12 @@ export default async function SavingOpportunitiesPage({
   const recurringSmallExpenses = Array.from(recurringSmallExpenseMap.values()).filter(
     (item) => item.months.size >= 2
   );
+  const topRecurringSmallExpense =
+    recurringSmallExpenses.length > 0
+      ? [...recurringSmallExpenses].sort(
+          (a, b) => b.total / b.months.size - a.total / a.months.size
+        )[0]
+      : null;
   const recurringSmallExpensesCount = recurringSmallExpenses.length;
   const recurringSmallExpensesMonthlyEstimate = recurringSmallExpenses.reduce(
     (sum, item) => sum + item.total / item.months.size,
@@ -341,208 +343,408 @@ export default async function SavingOpportunitiesPage({
     return `/saving-opportunities?month=${month}&year=${year}`;
   }
 
-  const insightCards = [
-    {
-      title: "הקטגוריה הכי כבדה",
-      value: topExpenseCategory
-        ? `${topExpenseCategory.categoryName} · ${formatCurrency(
-            topExpenseCategory.amount,
+  const previousSelectedMonthDate = new Date(selectedYear, selectedMonth - 2, 1);
+  const nextSelectedMonthDate = new Date(selectedYear, selectedMonth, 1);
+  const selectedMonthBudget = getEffectiveBudgetForMonth(
+    budgetRows,
+    selectedYear,
+    selectedMonth
+  );
+  const selectedMonthBudgetOverrun =
+    selectedMonthBudget > 0
+      ? Math.max(selectedMonthExpenseTotal - selectedMonthBudget, 0)
+      : 0;
+  const selectedMonthTransactions = expenseTransactions.filter((transaction) => {
+    const transactionDate = new Date(transaction.transaction_date);
+
+    return (
+      transactionDate.getFullYear() === selectedYear &&
+      transactionDate.getMonth() + 1 === selectedMonth
+    );
+  });
+  const flexibleCategoryNames = new Set(["פנאי", "מתנות", "קניות לבית"]);
+  const flexibleSpendingKeywords = [
+    "מנוי",
+    "נטפליקס",
+    "spotify",
+    "ספוטיפיי",
+    "וולט",
+    "תן ביס",
+    "קפה",
+    "מסעדה",
+    "בילוי",
+    "קניות",
+  ];
+  const flexibleExpenses = selectedMonthTransactions
+    .map((transaction) => ({
+      title: transaction.title,
+      amount: Number(transaction.amount),
+      categoryName: transaction.category_id
+        ? categoriesMap.get(transaction.category_id) ?? ""
+        : "",
+    }))
+    .filter((transaction) => {
+      const normalizedTitle = transaction.title.toLowerCase();
+
+      return (
+        flexibleCategoryNames.has(transaction.categoryName) ||
+        flexibleSpendingKeywords.some((keyword) =>
+          normalizedTitle.includes(keyword.toLowerCase())
+        )
+      );
+    })
+    .sort((a, b) => b.amount - a.amount);
+  const flexibleSpendingTotal = flexibleExpenses.reduce(
+    (sum, transaction) => sum + transaction.amount,
+    0
+  );
+  const flexibleSpendingExamples = flexibleExpenses
+    .slice(0, 2)
+    .map((transaction) => transaction.title)
+    .join(", ");
+  const largestTopCategoryTransaction = topExpenseCategory
+    ? selectedMonthTransactions
+        .filter((transaction) => transaction.category_id === topExpenseCategory.categoryId)
+        .sort((a, b) => Number(b.amount) - Number(a.amount))[0] ?? null
+    : null;
+
+  const opportunityCandidates = [
+    selectedMonthBudgetOverrun > 0
+      ? {
+          title: "חריגה מהמסגרת החודשית",
+          value: formatCurrency(selectedMonthBudgetOverrun, currency),
+          description: `ההוצאות ב-${selectedMonthLabel} עברו את התקציב שהוגדר, ולכן צריך להחזיר את החודש למסגרת.`,
+          action: "צמצם החודש הוצאות לא הכרחיות בגובה החריגה, והגדר יעד יומי שנשאר עד סוף החודש.",
+          priority: "גבוהה",
+          impact: selectedMonthBudgetOverrun,
+        }
+      : null,
+    flexibleSpendingTotal > 0
+      ? {
+          title: "מצאתי הוצאות שקל לצמצם",
+          value: formatCurrency(flexibleSpendingTotal * 0.25, currency),
+          description: flexibleSpendingExamples
+            ? `בחודש הזה יש הוצאות גמישות כמו ${flexibleSpendingExamples}.`
+            : "בחודש הזה יש הוצאות גמישות שאפשר להקטין בלי לפגוע בהוצאות חובה.",
+          action: `קבע גבול להוצאות הגמישות וחסוך כ-${formatCurrency(
+            flexibleSpendingTotal * 0.25,
             currency
-          )}`
-        : "אין עדיין נתונים",
-      description: topExpenseCategory
-        ? `זו הקטגוריה שבה הוצאת הכי הרבה ב-${selectedMonthLabel} ${selectedYear}.`
-        : "ברגע שיהיו הוצאות בקטגוריות, נציג כאן את הקטגוריה המובילה.",
-    },
-    {
-      title: "העלייה הגדולה מול חודש קודם",
-      value: highestIncreaseCategory
-        ? `${highestIncreaseCategory.categoryName} · +${formatCurrency(
-            highestIncreaseCategory.diff,
+          )} על ידי צמצום רבע מהן.`,
+          priority: flexibleSpendingTotal >= 400 ? "גבוהה" : "בינונית",
+          impact: flexibleSpendingTotal * 0.25,
+        }
+      : null,
+    topExpenseCategory
+      ? {
+          title: `הקטן את ${topExpenseCategory.categoryName}`,
+          value: formatCurrency(topCategoryPotentialMonthlySaving, currency),
+          description:
+            largestTopCategoryTransaction
+              ? `ההוצאה הגדולה ביותר בקטגוריה היא ${largestTopCategoryTransaction.title} בסך ${formatCurrency(
+                  Number(largestTopCategoryTransaction.amount),
+                  currency
+                )}.`
+              : topCategoryAverageAmount > 0
+              ? `זו הקטגוריה הכי כבדה החודש, והיא ${
+                  topCategoryAverageDiffPercent >= 0 ? "גבוהה" : "נמוכה"
+                } ב-${Math.abs(topCategoryAverageDiffPercent)}% מהממוצע שלך.`
+              : `זו הקטגוריה שבה הוצאת הכי הרבה ב-${selectedMonthLabel}.`,
+          action: `קבע תקרה נמוכה ב-10% ל-${topExpenseCategory.categoryName} בחודש הבא, וחסוך כ-${formatCurrency(
+            topCategoryPotentialMonthlySaving,
             currency
-          )}`
-        : "אין עלייה חריגה",
-      description: highestIncreaseCategory
-        ? `בחודש הקודם היו ${formatCurrency(
+          )}.`,
+          priority: topCategoryAverageDiffPercent >= 20 ? "גבוהה" : "בינונית",
+          impact: topCategoryPotentialMonthlySaving,
+        }
+      : null,
+    recurringSmallExpensesCount > 0
+      ? {
+          title: "הוצאות קטנות שחוזרות",
+          value: formatCurrency(recurringSmallExpensesMonthlyEstimate, currency),
+          description: topRecurringSmallExpense
+            ? `${topRecurringSmallExpense.title} חוזרת בכמה חודשים ומוערכת בכ-${formatCurrency(
+                topRecurringSmallExpense.total / topRecurringSmallExpense.months.size,
+                currency
+              )} בחודש.`
+            : `${recurringSmallExpensesCount} הוצאות קטנות חוזרות מזוהות לאורך כמה חודשים.`,
+          action: topRecurringSmallExpense
+            ? `אם ${topRecurringSmallExpense.title} לא חיונית, בטל אותה וחסוך כ-${formatCurrency(
+                topRecurringSmallExpense.total / topRecurringSmallExpense.months.size,
+                currency
+              )} בכל חודש.`
+            : "בטל או החלף הוצאה חוזרת אחת שאינה חיונית, כדי להקטין את ההוצאה הקבועה כבר מהחודש הבא.",
+          priority: recurringSmallExpensesMonthlyEstimate >= 100 ? "גבוהה" : "בינונית",
+          impact: recurringSmallExpensesMonthlyEstimate,
+        }
+      : null,
+    highestIncreaseCategory
+      ? {
+          title: `עלייה חדה ב-${highestIncreaseCategory.categoryName}`,
+          value: `+${formatCurrency(highestIncreaseCategory.diff, currency)}`,
+          description: `בחודש הקודם היו ${formatCurrency(
             highestIncreaseCategory.previousAmount,
             currency
-          )}, והחודש ${formatCurrency(
-            highestIncreaseCategory.currentAmount,
+          )}, והחודש ${formatCurrency(highestIncreaseCategory.currentAmount, currency)}.`,
+          action: `החזר את ${highestIncreaseCategory.categoryName} לרמת החודש הקודם וחסוך עד ${formatCurrency(
+            highestIncreaseCategory.diff,
             currency
-          )}.`
-        : "לא נמצאה קטגוריה שעלתה לעומת החודש הקודם.",
-    },
-    {
-      title: "הוצאות חוזרות קטנות",
-      value:
-        recurringSmallExpensesCount > 0
-          ? `${recurringSmallExpensesCount} הוצאות · ${formatCurrency(
-              recurringSmallExpensesMonthlyEstimate,
-              currency
-            )} בחודש`
-          : "לא נמצאו כרגע",
-      description:
-        recurringSmallExpensesCount > 0
-          ? "אלו הוצאות קטנות שחוזרות על עצמן ומצטברות לסכום חודשי משמעותי."
-          : "אין כרגע דפוס ברור של הוצאות קטנות שחוזרות על עצמן.",
-    },
-    {
-      title: "חודשים עם חריגה קבועה",
-      value:
-        monthsWithBudgetOverrun.length > 0
-          ? `${monthsWithBudgetOverrun.length} חודשים`
-          : "אין חריגה קבועה",
-      description:
-        monthsWithBudgetOverrun.length > 0
-          ? monthsWithBudgetOverrun
-              .slice(-3)
-              .map((item) => `${getMonthLabel(item.month)} ${item.year}`)
-              .join(" · ")
-          : "לפי התקציב החודשי שהוגדר, לא זוהתה כרגע חריגה חוזרת.",
-    },
-  ];
+          )}.`,
+          priority: highestIncreaseCategory.diff >= 300 ? "גבוהה" : "בינונית",
+          impact: highestIncreaseCategory.diff,
+        }
+      : null,
+    bestMonth && bestMonthSavingsOpportunity > 0
+      ? {
+          title: "חזרה לחודש הטוב ביותר שלך",
+          value: formatCurrency(bestMonthSavingsOpportunity, currency),
+          description: `${getMonthLabel(bestMonth.month)} ${
+            bestMonth.year
+          } היה חודש חסכוני יותר בהשוואה לחודש הנוכחי.`,
+          action: `אמץ מחדש הרגל אחד מ-${getMonthLabel(bestMonth.month)} ${
+            bestMonth.year
+          }, כמו פחות רכישות לא מתוכננות, כדי להתקרב לחיסכון הזה.`,
+          priority: "נמוכה",
+          impact: bestMonthSavingsOpportunity,
+        }
+      : null,
+  ]
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((first, second) => second.impact - first.impact);
+
+  const topOpportunity = opportunityCandidates[0] ?? null;
+  const recommendedOpportunities = opportunityCandidates.slice(0, 3);
 
   return (
-    <main className="min-h-screen p-4 md:p-6">
+    <main className="min-h-screen bg-slate-100 p-4 md:p-6">
       <div className="mx-auto max-w-6xl space-y-6">
-        <section className="rounded-2xl bg-white p-6 shadow-sm">
-          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-            <div className="max-w-3xl">
-              <h2 className="text-2xl font-bold text-slate-900">
+        <section className="overflow-hidden rounded-3xl bg-white shadow-sm">
+          <div className="grid gap-6 p-6 md:grid-cols-[1fr_auto] md:items-center md:p-8">
+            <div>
+              <p className="text-sm font-medium text-cyan-700">
+                {selectedMonthLabel} {selectedYear}
+              </p>
+              <h2 className="text-2xl font-bold text-slate-950">
                 הזדמנויות לחיסכון
               </h2>
-              <p className="mt-2 text-slate-600">
-                כאן מוצגות תובנות פרקטיות מתוך ההוצאות שלך, כדי לזהות מהר איפה
-                אפשר לחסוך בלי לחפש ידנית בתוך כל התנועות.
+              <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">
+                המסך מציג קודם את ההזדמנות הכי משמעותית לחודש הנבחר, ואז רק את
+                הפעולות שכדאי לבצע עכשיו.
               </p>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+              <Link
+                href={buildLink(
+                  previousSelectedMonthDate.getMonth() + 1,
+                  previousSelectedMonthDate.getFullYear()
+                )}
+                className="rounded-xl px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-cyan-50"
+              >
+                חודש קודם
+              </Link>
+              <span className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-bold text-white">
+                {selectedMonthLabel} {selectedYear}
+              </span>
+              <Link
+                href={buildLink(
+                  nextSelectedMonthDate.getMonth() + 1,
+                  nextSelectedMonthDate.getFullYear()
+                )}
+                className="rounded-xl px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-cyan-50"
+              >
+                חודש הבא
+              </Link>
             </div>
           </div>
         </section>
 
-        <section className="rounded-2xl bg-white p-4 shadow-sm space-y-4">
-          <div className="flex flex-wrap gap-3">
-            {getMonthOptions().map((month) => (
-              <Link
-                key={month.value}
-                href={buildLink(month.value, selectedYear)}
-                className={`rounded-xl border px-4 py-2 ${
-                  selectedMonth === month.value
-                    ? "border-slate-900 bg-slate-900 text-white"
-                    : "border-slate-300 text-slate-900 hover:bg-slate-50"
-                }`}
-              >
-                {month.label}
-              </Link>
-            ))}
-          </div>
+        <section className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm">
+          {topOpportunity ? (
+            <div className="grid gap-5 md:grid-cols-[1fr_auto] md:items-end">
+              <div>
+                <p className="text-sm font-semibold text-emerald-700">
+                  ההזדמנות הכי חשובה החודש
+                </p>
+                <h3 className="mt-2 text-2xl font-bold text-slate-950">
+                  {topOpportunity.title}
+                </h3>
+                <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
+                  {topOpportunity.description}
+                </p>
+                <p className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">
+                  {topOpportunity.action}
+                </p>
+              </div>
 
-          <div className="flex flex-wrap gap-3">
-            {getYearOptions(currentYear).map((year) => (
-              <Link
-                key={year}
-                href={buildLink(selectedMonth, year)}
-                className={`rounded-xl border px-4 py-2 ${
-                  selectedYear === year
-                    ? "border-slate-900 bg-slate-900 text-white"
-                    : "border-slate-300 text-slate-900 hover:bg-slate-50"
-                }`}
-              >
-                {year}
-              </Link>
-            ))}
-          </div>
-        </section>
-
-        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {insightCards.map((card) => (
-            <article key={card.title} className="rounded-2xl bg-white p-5 shadow-sm">
-              <p className="text-sm text-slate-500">{card.title}</p>
-              <p className="mt-3 text-xl font-bold text-slate-900">{card.value}</p>
-              <p className="mt-3 text-sm leading-6 text-slate-600">
-                {card.description}
+              <div className="rounded-3xl bg-emerald-600 px-6 py-5 text-center text-white">
+                <p className="text-sm text-emerald-100">חיסכון אפשרי</p>
+                <p className="mt-2 text-3xl font-black">{topOpportunity.value}</p>
+                <p className="mt-2 text-xs font-medium text-emerald-100">
+                  חשיבות: {topOpportunity.priority}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center">
+              <h3 className="text-xl font-bold text-slate-900">
+                עדיין אין מספיק נתונים לזיהוי הזדמנות ברורה
+              </h3>
+              <p className="mt-2 text-sm text-slate-600">
+                אחרי שיהיו עוד הוצאות בחודש הנבחר, נציג כאן המלצה אחת ממוקדת.
               </p>
-            </article>
-          ))}
+            </div>
+          )}
         </section>
 
-        <section className="grid gap-4 xl:grid-cols-2">
-          <article className="rounded-2xl bg-white p-6 shadow-sm">
-            <h3 className="text-xl font-bold text-slate-900">תובנות מיידיות</h3>
-            <div className="mt-5 space-y-4">
+        <section className="rounded-3xl bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h3 className="text-xl font-bold text-slate-900">
+                מה כדאי לעשות עכשיו
+              </h3>
+              <p className="mt-1 text-sm text-slate-600">
+                עד 3 פעולות פרקטיות בלבד, מסודרות לפי פוטנציאל ההשפעה.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5 space-y-3">
+            {recommendedOpportunities.length > 0 ? (
+              recommendedOpportunities.map((opportunity, index) => (
+                <article
+                  key={opportunity.title}
+                  className="grid gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-[auto_1fr_auto] md:items-start"
+                >
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-600 text-sm font-bold text-white">
+                    {index + 1}
+                  </div>
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="font-bold text-slate-900">{opportunity.title}</h4>
+                      <span
+                        className={`rounded-full px-2 py-1 text-xs font-medium ${
+                          opportunity.priority === "גבוהה"
+                            ? "bg-red-50 text-red-700"
+                            : opportunity.priority === "בינונית"
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {opportunity.priority}
+                      </span>
+                    </div>
+
+                    <div className="rounded-2xl bg-white p-3">
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                        מסקנה שמצאנו
+                      </p>
+                      <p className="mt-1 text-sm leading-6 text-slate-700">
+                        {opportunity.description}
+                      </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-3">
+                      <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                        פעולה לביצוע
+                      </p>
+                      <p className="mt-1 text-sm font-medium leading-6 text-emerald-950">
+                        {opportunity.action}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-white px-4 py-3 text-center shadow-sm">
+                    <p className="text-xs font-medium text-slate-500">
+                      השפעה אפשרית
+                    </p>
+                    <p className="mt-1 text-lg font-black text-slate-950">
+                      {opportunity.value}
+                    </p>
+                  </div>
+                </article>
+              ))
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-5">
+                <p className="font-bold text-slate-900">
+                  אין כרגע מספיק נתונים להסקת מסקנה אישית לחודש הזה.
+                </p>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  כדי לקבל המלצות פרקטיות, הוסף עוד פעולות עם קטגוריות או בחר חודש
+                  שבו יש יותר הוצאות. לאחר מכן נוכל לזהות בזבוזים חוזרים, קטגוריות
+                  שעלו והוצאות גמישות שאפשר להקטין.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="rounded-3xl bg-white p-6 shadow-sm">
+          <details>
+            <summary className="cursor-pointer text-lg font-bold text-slate-900">
+              ניתוח נוסף למי שרוצה להעמיק
+            </summary>
+
+            <div className="mt-5 grid gap-4 lg:grid-cols-2">
               <div className="rounded-2xl border border-slate-200 p-4">
-                <p className="text-sm text-slate-500">חיסכון של 10% בקטגוריה מובילה</p>
+                <p className="text-sm text-slate-500">הקטגוריה הכי כבדה</p>
                 <p className="mt-2 text-lg font-bold text-slate-900">
                   {topExpenseCategory
-                    ? `אם תקטין את ההוצאה על ${topExpenseCategory.categoryName} ב-10%, תחסוך כ-${formatCurrency(
-                        topCategoryPotentialMonthlySaving,
+                    ? `${topExpenseCategory.categoryName} · ${formatCurrency(
+                        topExpenseCategory.amount,
                         currency
-                      )} בחודש`
-                    : "ברגע שתהיה קטגוריה מובילה, נחשב כאן חיסכון פוטנציאלי."}
+                      )}`
+                    : "אין עדיין נתונים"}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-slate-200 p-4">
-                <p className="text-sm text-slate-500">השוואה לממוצע שלך</p>
+                <p className="text-sm text-slate-500">עלייה מול חודש קודם</p>
                 <p className="mt-2 text-lg font-bold text-slate-900">
-                  {topExpenseCategory && topCategoryAverageAmount > 0
-                    ? `ההוצאה על ${topExpenseCategory.categoryName} ${
-                        topCategoryAverageDiffPercent >= 0 ? "גבוהה" : "נמוכה"
-                      } ב-${Math.abs(topCategoryAverageDiffPercent)}% מהממוצע שלך`
-                    : "אין עדיין מספיק היסטוריה כדי להשוות לממוצע שלך."}
+                  {highestIncreaseCategory
+                    ? `${highestIncreaseCategory.categoryName} · +${formatCurrency(
+                        highestIncreaseCategory.diff,
+                        currency
+                      )}`
+                    : "אין עלייה חריגה"}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-slate-200 p-4">
-                <p className="text-sm text-slate-500">שמירה על החודש הטוב ביותר</p>
+                <p className="text-sm text-slate-500">הוצאות קטנות חוזרות</p>
                 <p className="mt-2 text-lg font-bold text-slate-900">
-                  {bestMonth && bestMonthSavingsOpportunity > 0
-                    ? `אם תשמור על רמת ההוצאות של ${getMonthLabel(
-                        bestMonth.month
-                      )} ${bestMonth.year}, תחסוך עוד ${formatCurrency(
-                        bestMonthSavingsOpportunity,
+                  {recurringSmallExpensesCount > 0
+                    ? `${recurringSmallExpensesCount} הוצאות · ${formatCurrency(
+                        recurringSmallExpensesMonthlyEstimate,
                         currency
                       )} בחודש`
-                    : "כרגע אין פער מהותי מול החודש הטוב ביותר שלך."}
+                    : "לא נמצאו כרגע"}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 p-4">
+                <p className="text-sm text-slate-500">חודשים עם חריגה מתקציב</p>
+                <p className="mt-2 text-lg font-bold text-slate-900">
+                  {monthsWithBudgetOverrun.length > 0
+                    ? `${monthsWithBudgetOverrun.length} חודשים`
+                    : "אין חריגה קבועה"}
                 </p>
               </div>
             </div>
-          </article>
 
-          <article className="rounded-2xl bg-white p-6 shadow-sm">
-            <h3 className="text-xl font-bold text-slate-900">איפה שווה לבדוק קודם</h3>
-            <div className="mt-5 space-y-4">
+            <div className="mt-5 space-y-3">
               {recurringSmallExpenses.slice(0, 4).map((item) => (
-                <div key={`${item.title}-${item.total}`} className="rounded-2xl border border-slate-200 p-4">
+                <div
+                  key={`${item.title}-${item.total}`}
+                  className="rounded-2xl border border-slate-200 p-4"
+                >
                   <p className="font-semibold text-slate-900">{item.title}</p>
                   <p className="mt-1 text-sm text-slate-600">
-                    מופיע ב-{item.months.size} חודשים שונים ומצטבר לכ-{formatCurrency(
-                      item.total / item.months.size,
-                      currency
-                    )} בחודש
+                    מופיע ב-{item.months.size} חודשים שונים ומצטבר לכ-
+                    {formatCurrency(item.total / item.months.size, currency)} בחודש
                   </p>
                 </div>
               ))}
-
-              {recurringSmallExpenses.length === 0 && (
-                <div className="rounded-2xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">
-                  עדיין לא זוהו הוצאות קטנות שחוזרות על עצמן לאורך כמה חודשים.
-                </div>
-              )}
-
-              {monthsWithBudgetOverrun.length > 0 && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                  <p className="font-semibold text-amber-900">
-                    חריגה שחוזרת על עצמה
-                  </p>
-                  <p className="mt-2 text-sm leading-6 text-amber-800">
-                    זוהו {monthsWithBudgetOverrun.length} חודשים שבהם ההוצאות עברו
-                    את המסגרת החודשית שהוגדרה. זה סימן טוב לבדוק אם המסגרת נמוכה
-                    מדי או שההוצאות חזרו לעלות בצורה קבועה.
-                  </p>
-                </div>
-              )}
             </div>
-          </article>
+          </details>
         </section>
       </div>
     </main>
